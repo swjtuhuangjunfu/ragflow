@@ -2763,8 +2763,7 @@ func (s *AgentService) buildRunFunc(canvasID string, versionRow *entity.UserCanv
 		referencePayload := agentRunReferencePayload(c, state, legacyReference)
 		assistantOutput, assistantNodeID := terminalCanvasSelection(c, state, workflowOutput, runStartedAt)
 		// The saved reasoning belongs to the node that produced the selected
-		// answer, never to whichever state bucket the map iteration visits first
-		// (#20614).
+		// answer, never to whichever state bucket the map iteration visits first.
 		thinking := agentRunThinking(c, state, assistantNodeID)
 		// The selected Message owns the answer, including empty text when it
 		// intentionally selected attachments only.
