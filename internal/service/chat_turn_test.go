@@ -128,7 +128,7 @@ func turnTestSession(t testing.TB, results ...AsyncChatResult) (*ChatSessionServ
 		t.Fatal(err)
 	}
 	session := &entity.ChatSession{ID: "session", DialogID: chat.ID, Source: entity.ChatSessionSourceNormal, UserID: sptr("user"), Message: json.RawMessage(`[{"role":"assistant","content":"Hello"}]`)}
-	store := dao.NewChatSessionDAO()
+	store := NewChatSessionHistoryStore()
 	if err := store.Create(t.Context(), db, session); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func turnTestSession(t testing.TB, results ...AsyncChatResult) (*ChatSessionServ
 	checker.dialogExists["user|chat"] = true
 	checker.sessions[session.ID] = session
 	s := &ChatSessionService{chatSessionDAO: store, permissionChecker: checker, pipeline: &fakePipeline{resultChan: makeResultChan(results...)}}
-	ctx := permission.WithIdentity(t.Context(), "user", "user")
+	ctx := serviceTestContext(t, "user", "user")
 	return s, WithTurnOptions(ctx, TurnOptions{Version: 1, ClientMessageID: "m1", ConfigVersion: chatConfigVersion(ctx, chat)})
 }
 
@@ -252,11 +252,11 @@ func TestNativeChatConfirmExits(t *testing.T) {
 func TestNativeChatDeletedTurnFencesActionsButCanRelease(t *testing.T) {
 	s, ctx := turnTestSession(t)
 	turn := newChatTurn("session", "user", "user", "question")
-	claim := dao.ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"id": turn.MessageID, "role": "user", "turn_id": turn.ID, "content": "question"}}
+	claim := ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"id": turn.MessageID, "role": "user", "turn_id": turn.ID, "content": "question"}}
 	if err := s.chatSessionDAO.UpdateByID(ctx, dao.DB, "session", map[string]any{"history_update": claim}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.chatSessionDAO.UpdateByID(ctx, dao.DB, "session", map[string]any{"history_update": dao.ConversationHistoryUpdate{DeleteMessageID: turn.MessageID}}); err != nil {
+	if err := s.chatSessionDAO.UpdateByID(ctx, dao.DB, "session", map[string]any{"history_update": ConversationHistoryUpdate{DeleteMessageID: turn.MessageID}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dao.LockChatTurn(dao.DB, turn); !errors.Is(err, dao.ErrTurnExpired) {
@@ -363,7 +363,7 @@ func TestNativeChatReadsDefaultFromClaimTransaction(t *testing.T) {
 	ctx, cancel := context.WithTimeout(serviceTestContext(t, "user-1", "user-1"), 5*time.Second)
 	defer cancel()
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&entity.UserTenant{}).Where("id = ?", "user-tenant-1").Update("tenant_llm_id", "changed").Error; err != nil {
+		if err := tx.Model(&entity.UserTenant{}).Where("id = ?", "user-tenant-1").Update("llm_id", "changed").Error; err != nil {
 			return err
 		}
 		ref, err := NewModelFactory().defaultModelReferenceIn(ctx, tx, entity.ModelTypeChat)
@@ -452,7 +452,7 @@ func TestNativeChatNonStreamingAndDisabledView(t *testing.T) {
 func TestNativeChatHistoryAndMixedEntryExclusion(t *testing.T) {
 	s, ctx := turnTestSession(t, AsyncChatResult{Final: true, Answer: "second"})
 	turn := newChatTurn("session", "user", "user", "first")
-	claim := dao.ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"turn_id": turn.ID, "role": "user", "content": "first question", "id": turn.MessageID}}
+	claim := ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"turn_id": turn.ID, "role": "user", "content": "first question", "id": turn.MessageID}}
 	if err := s.chatSessionDAO.UpdateByID(ctx, dao.DB, "session", map[string]any{"history_update": claim}); err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func BenchmarkNativeChatTurn(b *testing.B) {
 			}
 			claim := func(id string) *entity.ChatTurn {
 				turn := newChatTurn("session", "user", "user", id)
-				update := dao.ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"id": id, "role": "user", "content": "question", "turn_id": turn.ID}}
+				update := ConversationHistoryUpdate{Turn: turn, Message: map[string]any{"id": id, "role": "user", "content": "question", "turn_id": turn.ID}}
 				if err := s.chatSessionDAO.UpdateByID(ctx, dao.DB, "session", map[string]any{"history_update": update}); err != nil {
 					b.Fatal(err)
 				}
